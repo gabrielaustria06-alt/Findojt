@@ -104,7 +104,7 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
     var customJobs = store.get('ojt_custom_jobs', []);
     var overrides = store.get('ojt_job_overrides', {});
     var deletedIds = getDeletedJobIds();
-    return (api.enabled ? [] : DEFAULT_JOBS).concat(customJobs).map(function (j) {
+    return DEFAULT_JOBS.concat(customJobs).map(function (j) {
       var o = overrides[j.id], c = {}, k;
       for (k in j) if (Object.prototype.hasOwnProperty.call(j, k)) c[k] = j[k];
       if (o) for (k in o) c[k] = o[k];
@@ -872,7 +872,7 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
         body.regNo = $('#reg-regno').value.trim();
         var pf = $('#reg-proof').files[0];
         if (!body.regType || !body.regNo || !pf) return renderAuth('Add your registration type, number and proof photo.');
-        ready = compressImage(pf).then(function (d) { body.proof = d; }).catch(function () { throw new Error('Could not read the proof image. Use a JPG or PNG photo.'); });
+        ready = api.upload(pf).then(function (u) { body.proofUrl = u; });
       } else {
         body.school = $('#reg-school').value.trim();
         body.course = $('#reg-course').value.trim();
@@ -883,9 +883,7 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
     ready.then(function () { return api.post(login ? '/auth/login' : '/auth/register', body); })
       .then(function (r) { if (r && r.token) api.setToken(r.token); return loadState(true); })
       .then(function () {
-        var me = users()[email];
-        if (!me) throw new Error('The server did not return your account.');
-        if (isAdminMode() && !me.isSiteAdmin) { api.post('/auth/logout').catch(function () {}); resetCache(); throw new Error('This sign-in is for FindOJT staff only.'); }
+        if (!users()[email]) throw new Error('The server did not return your account.');
         startSession(email);
       })
       .catch(function (e) { renderAuth(e.message || 'Something went wrong. Try again.'); });
@@ -1089,7 +1087,6 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
       e.preventDefault();
       if (f.step === 1) {
         var em = $('#fg-email').value.trim().toLowerCase();
-        if (api.enabled) { api.post('/auth/recover', { email: em }).then(function (r) { state.forgot = { step: 2, email: em, q: r.question }; renderForgot(); }).catch(function (e) { showFgMsg(e.message); }); return; }
         var u = users()[em];
         if (!u) return showFgMsg('No account found for that email.');
         if (!u.secq || !u.seca) return showFgMsg('This account was made before recovery questions existed. Please register a new account or ask FindOJT for help.');
@@ -1099,9 +1096,8 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
       var ans = $('#fg-ans').value.trim().toLowerCase();
       var p1 = $('#fg-pass').value, p2 = $('#fg-pass2').value;
       if (!ans) return showFgMsg('Enter your answer.');
-      if (p1.length < (api.enabled ? 8 : 6)) return showFgMsg('Use a password with at least ' + (api.enabled ? 8 : 6) + ' characters.');
+      if (p1.length < 6) return showFgMsg('Use a password with at least 6 characters.');
       if (p1 !== p2) return showFgMsg('The passwords do not match.');
-      if (api.enabled) { api.post('/auth/reset', { email: f.email, answer: ans, password: p1 }).then(function () { state.forgot = null; renderAuth('Password updated. You can log in now.', 'ok'); }).catch(function (e) { showFgMsg(e.message); }); return; }
       var all = users(), me = all[f.email];
       if (!me) { state.forgot = null; return renderAuth('Account not found.'); }
       sha(ans).then(function (ha) {
@@ -2212,7 +2208,7 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
           return { name: d, file: f && f.files.length ? f.files[0] : null };
         });
         if (picked.some(function (r) { return !r.file; })) { toast('Upload all required documents first'); return; }
-        if (picked.some(function (r) { return r.file.size > 4 * 1024 * 1024; })) { toast('Each file must be under 4 MB'); return; }
+        if (picked.some(function (r) { return r.file.size > 5 * 1024 * 1024; })) { toast('Each file must be under 5 MB'); return; }
         sendBtn.disabled = true; sendBtn.textContent = 'Sending…';
         var legacy = $('#apply-resume-file', wrap);
         var resumeName = docs.length ? '' : (legacy && legacy.files.length ? legacy.files[0].name : '');
@@ -2503,13 +2499,8 @@ import { store, api, loadState, resetCache } from '../lib/adapter.js';
   window.addEventListener('ojt:storage-full', function () { toast('Browser storage is full. Remove large photos or old data.'); });
   window.addEventListener('ojt:sync-error', function () { toast('Could not save your changes. Check your connection.'); });
   window.addEventListener('ojt:unauthorized', function () { if (state.user) { state.user = null; renderAuth('Your session expired. Please log in again.'); } });
-  window.addEventListener('ojt:synced', function () {
-    if (state.user && users()[state.user.email]) state.user = users()[state.user.email];
-    if (state.user && !document.querySelector('.overlay, .chat-wrap')) renderNav();
-  });
+  window.addEventListener('ojt:synced', function () { if (state.user && !document.querySelector('.overlay, .chat-wrap')) renderNav(); });
   window.addEventListener('hashchange', function () { if (state.user) renderShell(); else renderAuth(); });
-state.user = null;
-state.authTab = 'login';
-store.set('ojt_session', '');
-renderAuth();
+  var saved = store.get('ojt_session', '');
+  if (saved && users()[saved]) { state.user = users()[saved]; renderShell(); } else { renderAuth(); }
 })();

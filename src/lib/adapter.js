@@ -38,13 +38,10 @@ export const api = {
   post(p, b) { return this.request('POST', p, b || {}); },
   put(p, b) { return this.request('PUT', p, b); },
   async upload(file) {
-    const headers = { 'Content-Type': 'application/octet-stream' };
-    if (token) headers.Authorization = 'Bearer ' + token;
-    const res = await fetch(BASE + '/upload?name=' + encodeURIComponent(file.name), { method: 'POST', headers, credentials: 'include', body: file });
-    let data = null;
-    try { data = await res.json(); } catch (e) { /* empty body */ }
-    if (!res.ok) throw new Error((data && data.error) || 'Upload failed (' + res.status + ')');
-    return data.url;
+    const f = new FormData();
+    f.append('file', file);
+    const r = await this.request('POST', '/upload', f, true);
+    return r.url;
   }
 };
 

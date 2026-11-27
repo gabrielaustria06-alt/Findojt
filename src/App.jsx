@@ -1,50 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, resetCache, startSync } from './lib/adapter.js';
+import { loadState, startSync } from './lib/adapter.js';
 
-// Always start at the login screen. The API logout clears the previous
-// HttpOnly session cookie; resetCache clears any client-side bearer token.
+// Loads saved data (from your backend when VITE_API_URL is set), then starts the FindOJT UI.
 export default function App() {
   const started = useRef(false);
-  const booting = useRef(false);
-  const [status, setStatus] = useState('loading');
-  const [error, setError] = useState('');
+  const [status, setStatus] = useState('loading'); // loading | ready | error
 
   const boot = async () => {
-    if (started.current || booting.current) return;
-    booting.current = true;
     setStatus('loading');
-    setError('');
-
     try {
-      if (api.enabled) {
-        // Logout is intentionally attempted before rendering the app so a
-        // previous HttpOnly cookie cannot silently restore an account.
-        // If the API is temporarily unavailable, still show the login UI.
-        try {
-          await api.post('/auth/logout');
-        } catch (logoutError) {
-          console.warn('Could not clear the previous FindOJT session:', logoutError);
-        }
+      await loadState(true);
+      if (!started.current) {
+        started.current = true;
+        await import('./legacy/app.js');
+        await import('./legacy/motion.js');
+        startSync();
       }
-
-      resetCache();
-      await import('./legacy/app.js');
-      await import('./legacy/motion.js');
-      startSync();
-
-      started.current = true;
       setStatus('ready');
     } catch (e) {
-      setError(e?.message || 'Application startup failed.');
       setStatus('error');
-    } finally {
-      booting.current = false;
     }
   };
 
-  useEffect(() => {
-    boot();
-  }, []);
+  useEffect(() => { if (!started.current) boot(); }, []);
 
   return (
     <>
@@ -52,9 +30,9 @@ export default function App() {
       <div id="toast-slot" aria-live="polite" />
       {status !== 'ready' && (
         <div className="boot" role="status">
-          {status === 'loading' ? 'FindOJT…' : (
+          {status === 'loading' ? 'FindOJT\u2026' : (
             <div style={{ textAlign: 'center' }}>
-              <div>Could not start FindOJT: {error}</div>
+              <div>Can&rsquo;t reach the server.</div>
               <button className="btn-main" onClick={boot}>Try again</button>
             </div>
           )}
